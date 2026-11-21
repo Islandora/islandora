@@ -14,7 +14,9 @@ use Drupal\file\FileInterface;
 use Drupal\islandora\IslandoraUtils;
 use Drupal\media\MediaInterface;
 use Drupal\node\NodeInterface;
+use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Symfony\Component\HttpKernel\Exception\HttpException;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 
 /**
@@ -85,6 +87,16 @@ abstract class AbstractBatchProcessor {
     $transaction = $this->database->startTransaction();
 
     try {
+      // Batch requests can run after the user's parent access has changed.
+      // Check the original parent before creating either a child or media.
+      $parent = $this->entityTypeManager->getStorage('node')->load($values['node']);
+      if (!$parent) {
+        throw new NotFoundHttpException('The parent node no longer exists.');
+      }
+      if (!$parent->access('update', $this->currentUser)) {
+        throw new AccessDeniedHttpException('You cannot update the parent node.');
+      }
+
       $entities[] = $node = $this->getNode($info, $values);
       $entities[] = $this->createMedia($node, $info, $values);
 
