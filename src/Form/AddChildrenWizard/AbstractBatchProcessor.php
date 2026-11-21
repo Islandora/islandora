@@ -97,6 +97,10 @@ abstract class AbstractBatchProcessor {
         throw new AccessDeniedHttpException('You cannot update the parent node.');
       }
 
+      if (!$this->entityTypeManager->getAccessControlHandler('media')->createAccess($values['media_type'], $this->currentUser)) {
+        throw new AccessDeniedHttpException('You cannot create media of this type.');
+      }
+
       $entities[] = $node = $this->getNode($info, $values);
       $entities[] = $this->createMedia($node, $info, $values);
 

@@ -4,6 +4,7 @@ namespace Drupal\islandora\Form\AddChildrenWizard;
 
 use Drupal\islandora\IslandoraUtils;
 use Drupal\node\NodeInterface;
+use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 
 /**
  * Children addition batch processor.
@@ -14,6 +15,10 @@ class ChildBatchProcessor extends AbstractBatchProcessor {
    * {@inheritdoc}
    */
   protected function getNode($info, array $values) : NodeInterface {
+    if (!$this->entityTypeManager->getAccessControlHandler('node')->createAccess($values['bundle'], $this->currentUser)) {
+      throw new AccessDeniedHttpException('You cannot create nodes of this type.');
+    }
+
     $taxonomy_term_storage = $this->entityTypeManager->getStorage('taxonomy_term');
     $node_storage = $this->entityTypeManager->getStorage('node');
     $parent = $node_storage->load($values['node']);

@@ -6,6 +6,7 @@ use Drupal\views\Plugin\views\field\FieldPluginBase;
 use Drupal\Core\Form\FormStateInterface;
 use Drupal\views\ResultRow;
 use Drupal\views\Render\ViewsRenderPipelineMarkup;
+use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 
 /**
  * Field handler to present a weight selector element.
@@ -67,6 +68,7 @@ class IntegerWeightSelector extends FieldPluginBase {
 
       $form[$this->options['id']][$row_index]['weight'] = [
         '#type' => 'select',
+        '#access' => $entity->access('update') && $entity->get($this->field)->access('edit'),
         '#options' => $options,
         '#default_value' => $this->getValue($row),
         '#attributes' => ['class' => ['weight-selector']],
@@ -99,6 +101,10 @@ class IntegerWeightSelector extends FieldPluginBase {
     $rows = $form_state->getValue($field_name);
 
     foreach ($rows as $row) {
+      // Read-only rows have no submitted weight widget.
+      if (!array_key_exists('weight', $row)) {
+        continue;
+      }
       if ($row['langcode']) {
         $entity = $row['entity']->getTranslation($row['langcode']);
       }
@@ -106,6 +112,9 @@ class IntegerWeightSelector extends FieldPluginBase {
         $entity = $row['entity'];
       }
       if ($entity && $entity->hasField($field_name)) {
+        if (!$entity->access('update') || !$entity->get($field_name)->access('edit')) {
+          throw new AccessDeniedHttpException('You cannot change this entity weight.');
+        }
         $entity->set($field_name, $row['weight']);
         $entity->save();
       }
