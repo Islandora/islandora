@@ -166,7 +166,7 @@ function islandora_media_delete(MediaInterface $media) {
  *
  * @see https://www.drupal.org/project/drupal/issues/2551893
  */
-function _islandora_fire_media_file_derivative_reaction(MediaInterface $media, ?Request $request_placeholder = NULL) {
+function _islandora_fire_media_file_derivative_reaction(MediaInterface $media, ?Request $current_request = NULL) {
   $utils = \Drupal::service('islandora.utils');
   // XXX: Since this gets registered as a shutdown function, and goes on to
   // trigger context condition evaluations that expect a non-null current
@@ -176,9 +176,8 @@ function _islandora_fire_media_file_derivative_reaction(MediaInterface $media, ?
   // should.
   // @see https://www.drupal.org/project/drupal/issues/2613044
   $request_stack = \Drupal::service('request_stack');
-  $current_request = $request_stack->getCurrentRequest();
-  if ($current_request == NULL) {
-    $placeholder = $request_placeholder ?? Request::create('/');
+  if ($current_request === NULL) {
+    $placeholder = Request::create('/');
     $request_stack->push($placeholder);
   }
 
