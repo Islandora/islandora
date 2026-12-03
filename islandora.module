@@ -177,9 +177,9 @@ function _islandora_fire_media_file_derivative_reaction(MediaInterface $media, ?
   // @see https://www.drupal.org/project/drupal/issues/2613044
   $request_stack = \Drupal::service('request_stack');
   if ($current_request === NULL) {
-    $placeholder = Request::create('/');
-    $request_stack->push($placeholder);
+    $current_request = Request::create('/');
   }
+  $request_stack->push($current_request);
 
   try {
     // Execute derivative file reactions.
