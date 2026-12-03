@@ -171,7 +171,7 @@ function _islandora_fire_media_file_derivative_reaction(MediaInterface $media) {
   // @see https://www.drupal.org/project/drupal/issues/2613044
   $request_stack = \Drupal::service('request_stack');
   $current_request = $request_stack->getCurrentRequest();
-  if ($current_request == null) {
+  if ($current_request == NULL) {
     $placeholder = Request::create('/');
     $request_stack->push($placeholder);
   }
@@ -179,7 +179,7 @@ function _islandora_fire_media_file_derivative_reaction(MediaInterface $media) {
   // Execute derivative file reactions.
   $utils->executeMediaReactions('\Drupal\islandora\Plugin\ContextReaction\DerivativeFileReaction', $media);
 
-  if ($current_request == null) {
+  if ($current_request == NULL) {
     $request_stack->pop();
   }
 }
