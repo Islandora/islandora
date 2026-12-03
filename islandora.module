@@ -97,7 +97,11 @@ function islandora_media_insert(MediaInterface $media) {
     );
   }
   // Wait until the media insert is complete, then fire file derivatives.
-  drupal_register_shutdown_function('_islandora_fire_media_file_derivative_reaction', $media);
+  drupal_register_shutdown_function(
+    '_islandora_fire_media_file_derivative_reaction',
+    $media,
+    \Drupal::service('request_stack')->getCurrentRequest()
+  );
 }
 
 /**
@@ -157,10 +161,12 @@ function islandora_media_delete(MediaInterface $media) {
  *
  * @param \Drupal\Core\Media\MediaInterface $media
  *   The media that was just inserted.
+ * @param \Symfony\Component\HttpFoundation\Request $request_placeholder
+ *   The request from the time when this was registered as a shutdown function.
  *
  * @see https://www.drupal.org/project/drupal/issues/2551893
  */
-function _islandora_fire_media_file_derivative_reaction(MediaInterface $media) {
+function _islandora_fire_media_file_derivative_reaction(MediaInterface $media, ?Request $request_placeholder = NULL) {
   $utils = \Drupal::service('islandora.utils');
   // XXX: Since this gets registered as a shutdown function, and goes on to
   // trigger context condition evaluations that expect a non-null current
@@ -172,7 +178,7 @@ function _islandora_fire_media_file_derivative_reaction(MediaInterface $media) {
   $request_stack = \Drupal::service('request_stack');
   $current_request = $request_stack->getCurrentRequest();
   if ($current_request == NULL) {
-    $placeholder = Request::create('/');
+    $placeholder = $request_placeholder ?? Request::create('/');
     $request_stack->push($placeholder);
   }
 
