@@ -184,7 +184,7 @@ function _islandora_fire_media_file_derivative_reaction(MediaInterface $media, ?
   // Execute derivative file reactions.
   $utils->executeMediaReactions('\Drupal\islandora\Plugin\ContextReaction\DerivativeFileReaction', $media);
 
-  if ($current_request == NULL) {
+  if ($current_request === NULL) {
     $request_stack->pop();
   }
 }
