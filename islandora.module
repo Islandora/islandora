@@ -161,7 +161,7 @@ function islandora_media_delete(MediaInterface $media) {
  *
  * @param \Drupal\Core\Media\MediaInterface $media
  *   The media that was just inserted.
- * @param \Symfony\Component\HttpFoundation\Request $request_placeholder
+ * @param \Symfony\Component\HttpFoundation\Request|null $request_placeholder
  *   The request from the time when this was registered as a shutdown function.
  *
  * @see https://www.drupal.org/project/drupal/issues/2551893
