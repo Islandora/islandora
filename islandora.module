@@ -25,6 +25,7 @@ use Drupal\islandora\Form\IslandoraSettingsForm;
 use Drupal\media\MediaInterface;
 use Drupal\node\NodeInterface;
 use Drupal\serialization\Normalizer\CacheableNormalizerInterface;
+use Symfony\Component\HttpFoundation\Request;
 use Drupal\taxonomy\TermInterface;
 
 /**
@@ -161,8 +162,26 @@ function islandora_media_delete(MediaInterface $media) {
  */
 function _islandora_fire_media_file_derivative_reaction(MediaInterface $media) {
   $utils = \Drupal::service('islandora.utils');
+  // XXX: Since this gets registered as a shutdown function, and goes on to
+  // trigger context condition evaluations that expect a non-null current
+  // request, let's add a placeholder if the current request is null.
+  // This only started being an issue in Drupal 11.4 because they fixed an
+  // issue with a duplicate request not getting popped off the stack as it
+  // should.
+  // @see https://www.drupal.org/project/drupal/issues/2613044
+  $request_stack = \Drupal::service('request_stack');
+  $current_request = $request_stack->getCurrentRequest();
+  if ($current_request == null) {
+    $placeholder = Request::create('/');
+    $request_stack->push($placeholder);
+  }
+
   // Execute derivative file reactions.
   $utils->executeMediaReactions('\Drupal\islandora\Plugin\ContextReaction\DerivativeFileReaction', $media);
+
+  if ($current_request == null) {
+    $request_stack->pop();
+  }
 }
 
 /**
