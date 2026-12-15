@@ -47,6 +47,7 @@ class IIIFManifestTest extends TestCase {
 
     $this->assertSame($url, $service['@id']);
     $this->assertSame('http://iiif.io/api/image/3/context.json', $service['@context']);
+    $this->assertSame('ImageService3', $service['@type']);
     $this->assertSame('level2', $service['profile']);
   }
 

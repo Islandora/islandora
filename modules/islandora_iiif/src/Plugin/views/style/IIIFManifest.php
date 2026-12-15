@@ -526,6 +526,9 @@ class IIIFManifest extends StylePluginBase {
 
     if (str_contains($iiif_url, '/iiif/3/')) {
       $service['@context'] = 'http://iiif.io/api/image/3/context.json';
+      // Image API 3 uses short profile names ("level2"), so clients such as
+      // Mirador (via manifesto) identify the service by its type instead.
+      $service['@type'] = 'ImageService3';
       $service['profile'] = 'level2';
     }
 
