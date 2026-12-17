@@ -21,6 +21,9 @@ use Drupal\Core\Routing\RouteMatchInterface;
 use Drupal\Core\Site\Settings;
 use Drupal\Core\Url;
 use Drupal\file\FileInterface;
+use Drupal\Core\Access\AccessResult;
+use Drupal\Core\Session\AccountInterface;
+use Drupal\Core\StreamWrapper\StreamWrapperManager;
 use Drupal\islandora\Form\IslandoraSettingsForm;
 use Drupal\media\MediaInterface;
 use Drupal\node\NodeInterface;
@@ -680,4 +683,53 @@ function islandora_preprocess_views_view_table(&$variables) {
       drupal_attach_tabledrag($variables, $options);
     }
   }
+}
+
+/**
+ * Implements hook_file_url_alter().
+ */
+function islandora_file_url_alter(&$uri) {
+  $scheme = StreamWrapperManager::getScheme($uri);
+  $settings = Settings::get('flysystem', []);
+  if (($settings[$scheme]['driver'] ?? NULL) !== 'fedora') {
+    return;
+  }
+  $uri = Url::fromRoute('islandora.fedora_serve', [
+    'scheme' => $scheme,
+    'filepath' => str_replace('\\', '/', ltrim(StreamWrapperManager::getTarget($uri), '/')),
+  ], ['absolute' => TRUE, 'language' => \Drupal::languageManager()->getLanguage('und')])->toString();
+}
+
+/**
+ * Implements hook_file_download().
+ */
+function islandora_file_download($uri) {
+  $scheme = StreamWrapperManager::getScheme($uri);
+  $settings = Settings::get('flysystem', []);
+  if (($settings[$scheme]['driver'] ?? NULL) !== 'fedora' || !file_exists($uri)) {
+    return;
+  }
+  // Drupal combines these headers with all file_download access decisions.
+  // A denial from any module still prevents the download.
+  return [
+    'Content-Type' => \Drupal::service('file.mime_type.guesser.extension')->guessMimeType($uri),
+    'Content-Length' => filesize($uri),
+  ];
+}
+
+/**
+ * Implements hook_entity_access().
+ */
+function islandora_entity_access(EntityInterface $entity, $operation, AccountInterface $account) {
+  if (!$entity instanceof FileInterface || !in_array($operation, ['download', 'view'], TRUE)) {
+    return AccessResult::neutral();
+  }
+  $scheme = StreamWrapperManager::getScheme($entity->getFileUri());
+  $settings = Settings::get('flysystem', []);
+  if (($settings[$scheme]['driver'] ?? NULL) !== 'fedora' || empty($settings[$scheme]['config']['public'])) {
+    return AccessResult::neutral();
+  }
+  return $operation === 'download'
+    ? AccessResult::allowed()
+    : AccessResult::allowedIfHasPermission($account, 'access content');
 }

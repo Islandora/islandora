@@ -5,22 +5,29 @@ namespace Drupal\islandora\Flysystem\Adapter;
 use GuzzleHttp\Psr7\Header;
 use Drupal\Core\Logger\LoggerChannelInterface;
 use Islandora\Chullo\IFedoraApi;
-use League\Flysystem\AdapterInterface;
-use League\Flysystem\Adapter\Polyfill\NotSupportingVisibilityTrait;
-use League\Flysystem\Adapter\Polyfill\StreamedCopyTrait;
+use League\Flysystem\FilesystemAdapter;
+use League\Flysystem\FileAttributes;
+use League\Flysystem\DirectoryAttributes;
+use League\Flysystem\UnableToReadFile;
+use League\Flysystem\UnableToWriteFile;
+use League\Flysystem\UnableToDeleteFile;
+use League\Flysystem\UnableToDeleteDirectory;
+use League\Flysystem\UnableToCreateDirectory;
+use League\Flysystem\UnableToMoveFile;
+use League\Flysystem\UnableToCopyFile;
+use League\Flysystem\UnableToRetrieveMetadata;
+use League\Flysystem\UnableToCheckExistence;
+use League\Flysystem\UnableToSetVisibility;
+use League\Flysystem\Visibility;
+use League\Flysystem\UnableToListContents;
 use League\Flysystem\Config;
 use GuzzleHttp\Psr7\Response;
-use GuzzleHttp\Psr7\StreamWrapper;
 use Symfony\Component\Mime\MimeTypeGuesserInterface;
-use Symfony\Component\HttpFoundation\Request;
 
 /**
  * Fedora adapter for Flysystem.
  */
-class FedoraAdapter implements AdapterInterface {
-
-  use StreamedCopyTrait;
-  use NotSupportingVisibilityTrait;
+class FedoraAdapter implements FilesystemAdapter {
 
   /**
    * Fedora client.
@@ -44,13 +51,6 @@ class FedoraAdapter implements AdapterInterface {
   protected $logger;
 
   /**
-   * The current request.
-   *
-   * @var \Symfony\Component\HttpFoundation\Request
-   */
-  protected $request;
-
-  /**
    * Constructs a Fedora adapter for Flysystem.
    *
    * @param \Islandora\Chullo\IFedoraApi $fedora
@@ -59,90 +59,99 @@ class FedoraAdapter implements AdapterInterface {
    *   Mimetype guesser.
    * @param \Drupal\Core\Logger\LoggerChannelInterface $logger
    *   The fedora adapter logger channel.
-   * @param \Symfony\Component\HttpFoundation\Request $request
-   *   The current request.
    */
   public function __construct(
     IFedoraApi $fedora,
     MimeTypeGuesserInterface $mime_type_guesser,
     LoggerChannelInterface $logger,
-    Request $request,
   ) {
     $this->fedora = $fedora;
     $this->mimeTypeGuesser = $mime_type_guesser;
     $this->logger = $logger;
-    $this->request = $request;
   }
 
   /**
    * {@inheritdoc}
    */
-  public function has($path) {
-    $response = $this->fedora->getResourceHeaders($path, ['Connection' => 'close']);
-    return $response->getStatusCode() == 200;
+  public function fileExists(string $path): bool {
+    return $this->exists($path, 'file');
   }
 
   /**
    * {@inheritdoc}
    */
-  public function read($path) {
-    $meta = $this->readStream($path);
-
-    if (!$meta) {
-      return FALSE;
-    }
-
-    if (isset($meta['stream'])) {
-      $meta['contents'] = stream_get_contents($meta['stream']);
-      fclose($meta['stream']);
-      unset($meta['stream']);
-    }
-
-    return $meta;
+  public function directoryExists(string $path): bool {
+    return $this->exists($path, 'dir');
   }
 
   /**
-   * {@inheritdoc}
+   * Checks existence without treating a Fedora failure as a missing resource.
    */
-  public function readStream($path) {
-    $headers = ['Connection' => 'close'];
-
-    // If the request is for a range
-    // pass that header to fedora.
-    if ($this->request && $this->request->headers->has('Range')) {
-      $range = $this->request->headers->get('Range');
-      if (str_starts_with($range, 'bytes=')) {
-        // Since \Symfony\Component\HttpFoundation\BinaryFileResponse seeks
-        // to the start of the range based on the request's Range header
-        // we need to always set start to 0 so fedora returns
-        // all the bytes between zero and the start of the range.
-        $end = explode('-', substr($range, 6), 2)[1] ?? "";
-        $headers['Range'] = "bytes=0-$end";
+  private function exists(string $path, string $type): bool {
+    try {
+      $response = $this->fedora->getResourceHeaders($path, ['Connection' => 'close']);
+      if (in_array($response->getStatusCode(), [404, 410], TRUE)) {
+        return FALSE;
       }
+      if ($response->getStatusCode() !== 200) {
+        throw new \RuntimeException('Fedora returned ' . $response->getStatusCode());
+      }
+      return $this->getMetadataFromHeaders($response)['type'] === $type;
     }
-
-    $response = $this->fedora->getResource($path, $headers);
-    if (!in_array($response->getStatusCode(), [200, 206], TRUE)) {
-      return FALSE;
+    catch (\Throwable $e) {
+      throw UnableToCheckExistence::forLocation($path, $e);
     }
-
-    $meta = $this->getMetadataFromHeaders($response);
-    $meta['path'] = $path;
-    if ($meta['type'] == 'file') {
-      $meta['stream'] = StreamWrapper::getResource($response->getBody());
-    }
-
-    return $meta;
   }
 
   /**
    * {@inheritdoc}
    */
-  public function getMetadata($path) {
+  public function read(string $path): string {
+    $stream = $this->readStream($path);
+    try {
+      $contents = stream_get_contents($stream);
+      if ($contents === FALSE) {
+        throw UnableToReadFile::fromLocation($path);
+      }
+      return $contents;
+    }
+    finally {
+      fclose($stream);
+    }
+  }
+
+  /**
+   * {@inheritdoc}
+   */
+  public function readStream(string $path) {
+    // Always return the complete object. Drupal's BinaryFileResponse handles
+    // Range requests by seeking through the Flysystem stream wrapper.
+    try {
+      $response = $this->fedora->getResource($path, ['Connection' => 'close']);
+      if ($response->getStatusCode() !== 200 || $this->getMetadataFromHeaders($response)['type'] !== 'file') {
+        throw new \RuntimeException('Fedora did not return a complete file.');
+      }
+      // Preserve the native stream's seekability. A Guzzle stream wrapper
+      // advertises seek support even when the underlying HTTP body cannot seek.
+      $stream = $response->getBody()->detach();
+      if (!is_resource($stream)) {
+        throw new \RuntimeException('Fedora did not return a stream resource.');
+      }
+      return $stream;
+    }
+    catch (\Throwable $e) {
+      throw UnableToReadFile::fromLocation($path, $e->getMessage(), $e);
+    }
+  }
+
+  /**
+   * {@inheritdoc}
+   */
+  protected function getMetadata($path) {
     $response = $this->fedora->getResourceHeaders($path, ['Connection' => 'close']);
 
     if ($response->getStatusCode() != 200) {
-      return FALSE;
+      throw UnableToRetrieveMetadata::create($path, 'metadata', 'Fedora returned ' . $response->getStatusCode());
     }
 
     $meta = $this->getMetadataFromHeaders($response);
@@ -153,22 +162,55 @@ class FedoraAdapter implements AdapterInterface {
   /**
    * {@inheritdoc}
    */
-  public function getSize($path) {
-    return $this->getMetadata($path);
+  public function fileSize(string $path): FileAttributes {
+    return $this->fileAttributes($path);
   }
 
   /**
    * {@inheritdoc}
    */
-  public function getMimetype($path) {
-    return $this->getMetadata($path);
+  public function mimeType(string $path): FileAttributes {
+    return $this->fileAttributes($path);
   }
 
   /**
    * {@inheritdoc}
    */
-  public function getTimestamp($path) {
-    return $this->getMetadata($path);
+  public function lastModified(string $path): FileAttributes {
+    return $this->fileAttributes($path);
+  }
+
+  /**
+   * {@inheritdoc}
+   */
+  public function visibility(string $path): FileAttributes {
+    return new FileAttributes($path, visibility: Visibility::PRIVATE);
+  }
+
+  /**
+   * {@inheritdoc}
+   */
+  public function setVisibility(string $path, string $visibility): void {
+    // Fedora authorization is managed by Drupal/JWT, not filesystem modes.
+    if ($visibility !== Visibility::PRIVATE) {
+      throw UnableToSetVisibility::atLocation($path, 'Fedora access is managed by Drupal.');
+    }
+  }
+
+  /**
+   * Returns Flysystem file metadata from Fedora headers.
+   */
+  private function fileAttributes(string $path): FileAttributes {
+    try {
+      $meta = $this->getMetadata($path);
+      if ($meta['type'] !== 'file') {
+        throw new \RuntimeException('The resource is a directory.');
+      }
+      return new FileAttributes($path, (int) $meta['size'], Visibility::PRIVATE, $meta['timestamp'], $meta['mimetype']);
+    }
+    catch (\Throwable $e) {
+      throw UnableToRetrieveMetadata::create($path, 'metadata', $e->getMessage(), $e);
+    }
   }
 
   /**
@@ -211,9 +253,9 @@ class FedoraAdapter implements AdapterInterface {
   /**
    * {@inheritdoc}
    */
-  public function listContents($directory = '', $recursive = FALSE) {
+  private function listMetadata($directory = '', $recursive = FALSE) {
     // Strip leading and trailing whitespace and /'s.
-    $normalized = trim($directory, ' \t\n\r\0\x0B/');
+    $normalized = trim($directory, '/');
 
     // Exit early if it's a file.
     $meta = $this->getMetadata($normalized);
@@ -225,8 +267,11 @@ class FedoraAdapter implements AdapterInterface {
       'Accept' => 'application/ld+json',
       'Connection' => 'close',
     ]);
+    if ($response->getStatusCode() !== 200) {
+      throw new \RuntimeException('Fedora returned ' . $response->getStatusCode());
+    }
     $jsonld = (string) $response->getBody();
-    $graph = json_decode($jsonld, TRUE);
+    $graph = json_decode($jsonld, TRUE, 512, JSON_THROW_ON_ERROR);
 
     $uri = $this->fedora->getBaseUri() . $normalized;
 
@@ -267,7 +312,7 @@ class FedoraAdapter implements AdapterInterface {
 
     foreach ($contained as $child_uri) {
       $child_directory = explode($this->fedora->getBaseUri(), $child_uri)[1];
-      $ancestors = array_merge($this->listContents($child_directory, $recursive), $ancestors);
+      $ancestors = array_merge($this->listMetadata($child_directory, $recursive), $ancestors);
     }
 
     // // Transform results to their flysystem metadata.
@@ -275,6 +320,22 @@ class FedoraAdapter implements AdapterInterface {
         [$this, 'transformToMetadata'],
         array_merge($ancestors, $contained)
     );
+  }
+
+  /**
+   * {@inheritdoc}
+   */
+  public function listContents(string $path, bool $deep): iterable {
+    try {
+      foreach ($this->listMetadata($path, $deep) as $meta) {
+        yield $meta['type'] === 'file'
+          ? new FileAttributes($meta['path'], (int) $meta['size'], Visibility::PRIVATE, $meta['timestamp'], $meta['mimetype'])
+          : new DirectoryAttributes($meta['path'], Visibility::PRIVATE, $meta['timestamp']);
+      }
+    }
+    catch (\Throwable $e) {
+      throw UnableToListContents::atLocation($path, $deep, $e);
+    }
   }
 
   /**
@@ -294,11 +355,11 @@ class FedoraAdapter implements AdapterInterface {
   /**
    * {@inheritdoc}
    */
-  public function write($path, $contents, Config $config) {
+  private function save(string $path, $contents, Config $config): void {
     $headers = [
       'Content-Type' => $this->mimeTypeGuesser->guessMimeType($path),
     ];
-    if ($this->has($path)) {
+    if ($this->fileExists($path)) {
       $fedora_url = $path;
       $date = new \DateTime();
       $timestamp = $date->format("D, d M Y H:i:s O");
@@ -333,80 +394,103 @@ class FedoraAdapter implements AdapterInterface {
 
     $code = $response->getStatusCode();
     if (!in_array($code, [201, 204])) {
-      return FALSE;
+      throw UnableToWriteFile::atLocation($path, 'Fedora returned ' . $code);
     }
-
-    return $this->getMetadata($path);
   }
 
   /**
    * {@inheritdoc}
    */
-  public function writeStream($path, $contents, Config $config) {
-    return $this->write($path, $contents, $config);
+  public function writeStream(string $path, $contents, Config $config): void {
+    try {
+      $this->save($path, $contents, $config);
+    }
+    catch (\Throwable $e) {
+      throw UnableToWriteFile::atLocation($path, $e->getMessage(), $e);
+    }
   }
 
   /**
    * {@inheritdoc}
    */
-  public function update($path, $contents, Config $config) {
-    return $this->write($path, $contents, $config);
+  public function write(string $path, string $contents, Config $config): void {
+    $this->writeStream($path, $contents, $config);
   }
 
   /**
    * {@inheritdoc}
    */
-  public function updateStream($path, $contents, Config $config) {
-    return $this->write($path, $contents, $config);
-  }
-
-  /**
-   * {@inheritdoc}
-   */
-  public function delete($path) {
-    $response = $this->fedora->deleteResource($path);
-    $code = $response->getStatusCode();
-    if ($code == 204) {
-      // Deleted so check for a tombstone as well.
-      $tomb_code = $this->deleteTombstone($path);
-      if (!is_null($tomb_code)) {
-        return $tomb_code;
+  public function delete(string $path): void {
+    try {
+      $code = $this->fedora->deleteResource($path)->getStatusCode();
+      if (!in_array($code, [204, 404, 410], TRUE)) {
+        throw new \RuntimeException('Fedora returned ' . $code);
+      }
+      if ($code !== 404 && $this->deleteTombstone($path) === FALSE) {
+        throw new \RuntimeException('Could not delete the Fedora tombstone.');
       }
     }
-    return in_array($code, [204, 404]);
-  }
-
-  /**
-   * {@inheritdoc}
-   */
-  public function deleteDir($dirname) {
-    return $this->delete($dirname);
-  }
-
-  /**
-   * {@inheritdoc}
-   */
-  public function rename($path, $newpath) {
-    if ($this->copy($path, $newpath)) {
-      return $this->delete($path);
+    catch (\Throwable $e) {
+      throw UnableToDeleteFile::atLocation($path, $e->getMessage(), $e);
     }
-    return FALSE;
   }
 
   /**
    * {@inheritdoc}
    */
-  public function createDir($dirname, Config $config) {
-    $response = $this->fedora->saveResource(
-        $dirname
-    );
-
-    $code = $response->getStatusCode();
-    if (!in_array($code, [201, 204])) {
-      return FALSE;
+  public function deleteDirectory(string $path): void {
+    try {
+      $this->delete($path);
     }
+    catch (\Throwable $e) {
+      throw UnableToDeleteDirectory::atLocation($path, $e->getMessage(), $e);
+    }
+  }
 
-    return $this->getMetadata($dirname);
+  /**
+   * {@inheritdoc}
+   */
+  public function copy(string $source, string $destination, Config $config): void {
+    try {
+      $stream = $this->readStream($source);
+      try {
+        $this->writeStream($destination, $stream, $config);
+      }
+      finally {
+        fclose($stream);
+      }
+    }
+    catch (\Throwable $e) {
+      throw UnableToCopyFile::fromLocationTo($source, $destination, $e);
+    }
+  }
+
+  /**
+   * {@inheritdoc}
+   */
+  public function move(string $source, string $destination, Config $config): void {
+    try {
+      $this->copy($source, $destination, $config);
+      $this->delete($source);
+    }
+    catch (\Throwable $e) {
+      throw UnableToMoveFile::fromLocationTo($source, $destination, $e);
+    }
+  }
+
+  /**
+   * {@inheritdoc}
+   */
+  public function createDirectory(string $path, Config $config): void {
+    try {
+      $code = $this->fedora->saveResource($path)->getStatusCode();
+      if (!in_array($code, [201, 204], TRUE)) {
+        throw new \RuntimeException('Fedora returned ' . $code);
+      }
+    }
+    catch (\Throwable $e) {
+      throw UnableToCreateDirectory::atLocation($path, $e->getMessage(), $e);
+    }
   }
 
   /**

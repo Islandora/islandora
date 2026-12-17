@@ -16,7 +16,8 @@ use Drupal\Core\Site\Settings;
 use Drupal\Core\StringTranslation\StringTranslationTrait;
 use Drupal\Core\Url;
 use Drupal\file\FileInterface;
-use Drupal\flysystem\FlysystemFactory;
+use Drupal\Core\StreamWrapper\StreamWrapperManagerInterface;
+use Drupal\Core\StreamWrapper\StreamWrapperInterface;
 use Drupal\islandora\ContextProvider\FileContextProvider;
 use Drupal\islandora\ContextProvider\MediaContextProvider;
 use Drupal\islandora\ContextProvider\NodeContextProvider;
@@ -66,7 +67,7 @@ class IslandoraUtils {
   /**
    * Flysystem factory.
    *
-   * @var \Drupal\flysystem\FlysystemFactory
+   * @var \Drupal\Core\StreamWrapper\StreamWrapperManagerInterface
    */
   protected $flysystemFactory;
 
@@ -100,7 +101,7 @@ class IslandoraUtils {
    *   The entity field manager.
    * @param \Drupal\context\ContextManager $context_manager
    *   Context manager.
-   * @param \Drupal\flysystem\FlysystemFactory $flysystem_factory
+   * @param \Drupal\Core\StreamWrapper\StreamWrapperManagerInterface $flysystem_factory
    *   Flysystem factory.
    * @param \Drupal\Core\Language\LanguageManagerInterface $language_manager
    *   Language manager.
@@ -115,7 +116,7 @@ class IslandoraUtils {
     EntityTypeManagerInterface $entity_type_manager,
     EntityFieldManagerInterface $entity_field_manager,
     ContextManager $context_manager,
-    FlysystemFactory $flysystem_factory,
+    StreamWrapperManagerInterface $flysystem_factory,
     LanguageManagerInterface $language_manager,
     AccountInterface $current_user,
     ConfigFactoryInterface $config,
@@ -559,7 +560,7 @@ class IslandoraUtils {
     if (!empty(Settings::get('file_private_path'))) {
       $schemes[] = 'private';
     }
-    return array_merge($schemes, $this->flysystemFactory->getSchemes());
+    return array_values(array_unique(array_merge($schemes, array_keys($this->flysystemFactory->getWrappers(StreamWrapperInterface::WRITE_VISIBLE)))));
   }
 
   /**

@@ -2,77 +2,61 @@
 
 namespace Drupal\Tests\islandora\Kernel;
 
-use Drupal\Core\Logger\LoggerChannelInterface;
-use Drupal\islandora\Flysystem\Fedora;
+use Drupal\flysystem\Exception\AdapterConfigurationException;
+use Drupal\islandora\Flysystem\Adapter\FedoraAdapter;
 use Islandora\Chullo\IFedoraApi;
-use League\Flysystem\AdapterInterface;
-use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
-use Prophecy\PhpUnit\ProphecyTrait;
-use Psr\Http\Message\ResponseInterface;
+use Drupal\Core\Site\Settings;
+use Drupal\islandora\PathProcessor\FedoraPathProcessor;
 use Symfony\Component\HttpFoundation\Request;
-use Symfony\Component\HttpFoundation\Session\Session;
-use Symfony\Component\HttpFoundation\Session\Storage\MockArraySessionStorage;
-use Symfony\Component\Mime\MimeTypeGuesserInterface;
 
 /**
- * Tests the Fedora plugin for Flysystem.
+ * Verifies discovery and construction through Flysystem 3's plugin manager.
  */
 #[Group('islandora')]
-#[CoversClass(Fedora::class)]
 class FedoraPluginTest extends IslandoraKernelTestBase {
 
-  use ProphecyTrait;
-
   /**
-   * Mocks up a plugin.
+   * {@inheritdoc}
    */
-  protected function createPlugin($return_code) {
-    $prophecy = $this->prophesize(ResponseInterface::class);
-    $prophecy->getStatusCode()->willReturn($return_code);
-    $response = $prophecy->reveal();
-
-    $prophecy = $this->prophesize(IFedoraApi::class);
-    $prophecy->getResourceHeaders('')->willReturn($response);
-    $prophecy->getBaseUri()->willReturn("");
-    $api = $prophecy->reveal();
-
-    $mime_guesser = $this->prophesize(MimeTypeGuesserInterface::class)->reveal();
-
-    $language_manager = $this->container->get('language_manager');
-    $logger = $this->prophesize(LoggerChannelInterface::class)->reveal();
-
-    $request = Request::create('/_flysystem/fedora/path/to/file.ext');
-    $session = new Session(new MockArraySessionStorage());
-    $session->start();
-    $request->setSession($session);
-
-    /** @var \Symfony\Component\HttpFoundation\RequestStack $request_stack */
-    $request_stack = $this->container->get('request_stack');
-    $request_stack->push($request);
-
-    return new Fedora($api, $mime_guesser, $language_manager, $logger, $request_stack);
+  public function setUp(): void {
+    if (!interface_exists(IFedoraApi::class)) {
+      $this->markTestSkipped('Install the optional islandora Composer dependencies.');
+    }
+    parent::setUp();
   }
 
   /**
-   * Tests the getAdapter() method.
+   * Builds a Fedora adapter without making a network request.
    */
-  public function testGetAdapter() {
-    $plugin = $this->createPlugin(200);
-    $adapter = $plugin->getAdapter();
-
-    $this->assertTrue($adapter instanceof AdapterInterface, "getAdapter() must return an AdapterInterface");
+  public function testPluginDiscovery(): void {
+    $driver = $this->container->get('plugin.manager.flysystem.adapter_driver')->createInstance('fedora');
+    $this->assertInstanceOf(FedoraAdapter::class, $driver->buildAdapter(['root' => 'http://fedora:8080/fcrepo/rest/']));
   }
 
   /**
-   * Tests the ensure() method.
+   * An invalid root produces a configuration error.
    */
-  public function testEnsure() {
-    $plugin = $this->createPlugin(200);
-    $this->assertTrue(empty($plugin->ensure()), "ensure() must return an empty array on success");
+  public function testInvalidRoot(): void {
+    $driver = $this->container->get('plugin.manager.flysystem.adapter_driver')->createInstance('fedora');
+    $this->expectException(AdapterConfigurationException::class);
+    $driver->buildAdapter([]);
+  }
 
-    $plugin = $this->createPlugin(404);
-    $this->assertTrue(!empty($plugin->ensure()), "ensure() must return a non-empty array on fail");
+  /**
+   * Fedora URLs retain their path form and route through Drupal downloads.
+   */
+  public function testLegacyDownloadUrls(): void {
+    new Settings(['flysystem' => ['fcrepo' => ['driver' => 'fedora', 'config' => ['root' => 'http://fedora/rest/']]]]);
+    $this->container->get('router.builder')->rebuild();
+    $uri = 'fcrepo://nested/file.txt';
+    islandora_file_url_alter($uri);
+    $this->assertStringEndsWith('/_flysystem/fcrepo/nested/file.txt', $uri);
+    $request = Request::create($uri);
+    $processor = new FedoraPathProcessor();
+    $this->assertSame('/_flysystem/fcrepo', $processor->processInbound('/_flysystem/fcrepo/nested/file.txt', $request));
+    $this->assertSame('nested/file.txt', $request->query->get('file'));
+    $this->assertSame('/_flysystem/unrelated/file.txt', $processor->processInbound('/_flysystem/unrelated/file.txt', $request));
   }
 
 }

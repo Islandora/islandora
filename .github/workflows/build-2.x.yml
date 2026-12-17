@@ -20,7 +20,7 @@ jobs:
       matrix:
         php-versions: ["8.3", "8.4"]
         test-suite: ["kernel", "unit", "functional", "functional-javascript"]
-        drupal-version: ["10.6", "11.3", "11.4"]
+        drupal-version: ["11.3", "11.4"]
     name: PHP ${{ matrix.php-versions }} | drupal ${{ matrix.drupal-version }} | test-suite ${{ matrix.test-suite }}
     steps:
       - uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8 # v6
@@ -49,6 +49,7 @@ jobs:
             --volume $(pwd):/var/www/drupal/web/modules/contrib/$ENABLE_MODULES:ro \
             --env ENABLE_MODULES \
             --env TEST_SUITE \
+            --env LEGACY_FLYSYSTEM_PATCH=0 \
             --network ci-default \
            ghcr.io/islandora/ci:${{ matrix.drupal-version }}-php${{ matrix.php-versions }}
         env:

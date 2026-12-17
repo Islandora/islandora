@@ -116,3 +116,34 @@ islandora.confirm_delete_node_and_media:
     _form: 'Drupal\islandora\Form\ConfirmDeleteNodeAndMedia'
   requirements:
     _permission: 'administer media+delete any media'
+islandora.fedora_files:
+  path: '/_flysystem/{scheme}'
+  defaults:
+    _controller: '\Drupal\system\FileDownloadController::download'
+    _disable_route_normalizer: true
+  requirements:
+    _access: 'TRUE'
+    scheme: '^[a-zA-Z0-9+.-]+$'
+  options:
+    _maintenance_access: true
+islandora.fedora_serve:
+  path: '/_flysystem/{scheme}/{filepath}'
+  defaults:
+    _controller: '\Drupal\system\FileDownloadController::download'
+    _disable_route_normalizer: true
+  requirements:
+    _access: 'TRUE'
+    scheme: '^[a-zA-Z0-9+.-]+$'
+    filepath: .+
+  options:
+    _maintenance_access: true
+islandora.fedora_image_style:
+  path: '/_flysystem/styles/{image_style}/{scheme}'
+  defaults:
+    _controller: '\Drupal\islandora\Controller\ImageStyleDownloadController::deliver'
+    _disable_route_normalizer: true
+  requirements:
+    _access: 'TRUE'
+    scheme: '^[a-zA-Z0-9+.-]+$'
+  options:
+    _maintenance_access: true

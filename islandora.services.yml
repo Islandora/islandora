@@ -54,7 +54,11 @@ services:
     arguments: ['@entity_type.manager', '@current_user', '@language_manager', '@file_system', '@islandora.utils', '@file.validator', '@stream_wrapper_manager', '@file.mime_type.guesser', '@file.usage']
   islandora.utils:
     class: Drupal\islandora\IslandoraUtils
-    arguments: ['@entity_type.manager', '@entity_field.manager', '@context.manager', '@flysystem_factory', '@language_manager', '@current_user', '@config.factory', '@database']
+    arguments: ['@entity_type.manager', '@entity_field.manager', '@context.manager', '@stream_wrapper_manager', '@language_manager', '@current_user', '@config.factory', '@database']
+  islandora.fedora_path_processor:
+    class: Drupal\islandora\PathProcessor\FedoraPathProcessor
+    tags:
+      - { name: path_processor_inbound, priority: 300 }
   islandora.entity_mapper:
     class: Islandora\EntityMapper\EntityMapper
   islandora.stomp.auth_header_listener:
