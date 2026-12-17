@@ -60,6 +60,14 @@ If you are using a Drush version less than 10.4 you will also need to install an
 
 For a full digital repository solution, see our [installation documentation](https://islandora.github.io/documentation/installation/component_overview/).
 
+This version requires Drupal 11, Drupal Flysystem 3.0.0-beta7 or later, and
+League Flysystem 3.35.3 or later. Sites upgrading from Flysystem 2 must update
+any root Composer constraint on `drupal/flysystem` to `^3.0.0-beta7` alongside
+the Islandora update. Keep existing Fedora scheme names and settings, then run
+database updates and rebuild caches. Test file access, uploads, downloads, and
+image derivatives on a copy of the site before deployment. Drupal Flysystem 3
+is currently a beta release.
+
 To download/enable just this module, use the following from the command line:
 
 ```bash
@@ -124,4 +132,3 @@ We recommend using the [islandora-playbook](https://github.com/Islandora-Devops/
 ## License
 
 [GPLv2](http://www.gnu.org/licenses/gpl-2.0.txt)
-
