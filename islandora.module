@@ -16,12 +16,14 @@ use Drupal\Component\Plugin\Exception\PluginNotFoundException;
 use Drupal\Core\Entity\Display\EntityViewDisplayInterface;
 use Drupal\Core\Entity\EntityForm;
 use Drupal\Core\Entity\EntityInterface;
+use Drupal\Core\Entity\EntityTypeInterface;
 use Drupal\Core\Form\FormStateInterface;
 use Drupal\Core\Routing\RouteMatchInterface;
 use Drupal\Core\Site\Settings;
 use Drupal\Core\Url;
 use Drupal\file\FileInterface;
 use Drupal\islandora\Form\IslandoraSettingsForm;
+use Drupal\islandora\IslandoraUtils;
 use Drupal\media\MediaInterface;
 use Drupal\node\NodeInterface;
 use Drupal\serialization\Normalizer\CacheableNormalizerInterface;
@@ -360,7 +362,7 @@ function islandora_form_alter(&$form, FormStateInterface $form_state, $form_id) 
     if (isset($params['edit'])) {
       $media_of_nid = $params['edit']['field_media_of']['widget'][0]['target_id'];
       $node = \Drupal::entityTypeManager()->getStorage('node')->load($media_of_nid);
-      if ($node) {
+      if ($node && $node->access('view')) {
         $form['name']['widget'][0]['value']['#default_value'] = $node->getTitle();
       }
       $form['actions']['submit']['#submit'][] = 'islandora_media_custom_form_submit';
@@ -484,7 +486,7 @@ function islandora_add_default_image_alt_text($element, $form_state, $form) {
     if (isset($params['edit'])) {
       $media_of_nid = $params['edit']['field_media_of']['widget'][0]['target_id'];
       $node = \Drupal::entityTypeManager()->getStorage('node')->load($media_of_nid);
-      if ($node) {
+      if ($node && $node->access('view')) {
         $element['alt']['#default_value'] = $node->getTitle();
       }
     }
@@ -679,5 +681,20 @@ function islandora_preprocess_views_view_table(&$variables) {
       ];
       drupal_attach_tabledrag($variables, $options);
     }
+  }
+}
+
+/**
+ * Implements hook_entity_bundle_field_info_alter().
+ */
+function islandora_entity_bundle_field_info_alter(array &$fields, EntityTypeInterface $entity_type, $bundle) {
+  $field_name = match ($entity_type->id()) {
+    'node' => IslandoraUtils::MEMBER_OF_FIELD,
+    'media' => IslandoraUtils::MEDIA_OF_FIELD,
+    default => NULL,
+  };
+  if ($field_name && isset($fields[$field_name]) && $fields[$field_name]->getType() === 'entity_reference'
+    && $fields[$field_name]->getSetting('target_type') === 'node') {
+    $fields[$field_name]->addConstraint('IslandoraParentUpdateAccess');
   }
 }

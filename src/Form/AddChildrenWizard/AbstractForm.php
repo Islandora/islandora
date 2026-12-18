@@ -10,6 +10,7 @@ use Drupal\Core\Session\AccountProxyInterface;
 use Drupal\Core\TempStore\SharedTempStoreFactory;
 use Drupal\ctools\Wizard\FormWizardBase;
 use Drupal\islandora\IslandoraUtils;
+use Drupal\node\NodeInterface;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 
 /**
@@ -67,7 +68,8 @@ abstract class AbstractForm extends FormWizardBase {
     parent::__construct($tempstore, $builder, $class_resolver, $event_dispatcher, $route_match, $renderer, $tempstore_id,
       $machine_name, $step);
 
-    $this->nodeId = $this->routeMatch->getParameter('node');
+    $node = $this->routeMatch->getParameter('node');
+    $this->nodeId = $node instanceof NodeInterface ? $node->id() : $node;
     $this->currentUser = $current_user;
   }
 

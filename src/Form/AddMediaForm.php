@@ -17,9 +17,11 @@ use Drupal\Core\Url;
 use Drupal\Core\Utility\Token;
 use Drupal\islandora\IslandoraUtils;
 use Drupal\islandora\MediaSource\MediaSourceService;
+use Drupal\node\NodeInterface;
 use Symfony\Component\DependencyInjection\ContainerInterface;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpKernel\Exception\HttpException;
+use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 
 /**
  * Form that lets users upload one or more files as children to a resource node.
@@ -200,6 +202,9 @@ class AddMediaForm extends FormBase {
     // Drop down to select media type.
     $options = [];
     foreach ($this->entityTypeBundleInfo->getBundleInfo('media') as $bundle_id => $bundle) {
+      if (!$this->entityTypeManager->getAccessControlHandler('media')->createAccess($bundle_id, $this->account)) {
+        continue;
+      }
       $options[$bundle_id] = $bundle['label'];
     }
     $form['media_type'] = [
@@ -299,14 +304,18 @@ class AddMediaForm extends FormBase {
     $transaction = $this->database->startTransaction();
 
     try {
+      $parent = $this->entityTypeManager->getStorage('node')->load($parent_id);
+      if (!$parent || !$parent->access('update', $this->account)
+        || !$this->entityTypeManager->getAccessControlHandler('media')->createAccess($media_type, $this->account)) {
+        throw new AccessDeniedHttpException('You cannot create content for this parent.');
+      }
+
       // Set the file to permanent.
       $file = $this->entityTypeManager->getStorage('file')->load($fid);
       $file->setPermanent();
       $file->save();
 
       // Make the media and assign it to the parent resource node.
-      $parent = $this->entityTypeManager->getStorage('node')->load($parent_id);
-
       $source_field = $this->mediaSource->getSourceFieldName($media_type);
 
       $terms = $this->entityTypeManager->getStorage('taxonomy_term')->loadMultiple($tids);
@@ -358,11 +367,12 @@ class AddMediaForm extends FormBase {
    *   Whether we can or can't show the "thing".
    */
   public function access(RouteMatch $route_match) {
-    if ($this->utils->canCreateIslandoraEntity('media', 'media_type')) {
-      return AccessResult::allowed();
+    $node = $route_match->getParameter('node');
+    if (!$node instanceof NodeInterface) {
+      $node = $this->entityTypeManager->getStorage('node')->load($node);
     }
-
-    return AccessResult::forbidden();
+    return ($node ? $node->access('update', $this->account, TRUE) : AccessResult::forbidden())
+      ->andIf(AccessResult::allowedIf($this->utils->canCreateIslandoraEntity('media', 'media_type'))->cachePerUser());
   }
 
 }

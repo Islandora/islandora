@@ -9,6 +9,7 @@ use Drupal\Core\Url;
 use Drupal\islandora\IslandoraUtils;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpKernel\Exception\HttpException;
+use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 
 /**
  * Form that lets users upload one or more files as children to a resource node.
@@ -49,6 +50,9 @@ class AddChildrenForm extends AddMediaForm {
     // Drop down to select content type.
     $options = [];
     foreach ($this->entityTypeBundleInfo->getBundleInfo('node') as $bundle_id => $bundle) {
+      if (!$this->entityTypeManager->getAccessControlHandler('node')->createAccess($bundle_id, $this->account)) {
+        continue;
+      }
       $options[$bundle_id] = $bundle['label'];
     }
     $form['bundle'] = [
@@ -161,13 +165,19 @@ class AddChildrenForm extends AddMediaForm {
     $transaction = $this->database->startTransaction();
 
     try {
+      $parent = $this->entityTypeManager->getStorage('node')->load($parent_id);
+      if (!$parent || !$parent->access('update', $this->account)
+        || !$this->entityTypeManager->getAccessControlHandler('media')->createAccess($media_type, $this->account)
+        || !$this->entityTypeManager->getAccessControlHandler('node')->createAccess($bundle, $this->account)) {
+        throw new AccessDeniedHttpException('You cannot create content for this parent.');
+      }
+
       // Set the file to permanent.
       $file = $this->entityTypeManager->getStorage('file')->load($fid);
       $file->setPermanent();
       $file->save();
 
       // Make the resource node.
-      $parent = $this->entityTypeManager->getStorage('node')->load($parent_id);
       $source_field = $this->mediaSource->getSourceFieldName($media_type);
 
       $node = $this->entityTypeManager->getStorage('node')->create([
@@ -233,14 +243,8 @@ class AddChildrenForm extends AddMediaForm {
    *   Whether we can or can't show the "thing".
    */
   public function access(RouteMatch $route_match) {
-    $can_create_media = $this->utils->canCreateIslandoraEntity('media', 'media_type');
-    $can_create_node = $this->utils->canCreateIslandoraEntity('node', 'node_type');
-
-    if ($can_create_media && $can_create_node) {
-      return AccessResult::allowed();
-    }
-
-    return AccessResult::forbidden();
+    return parent::access($route_match)
+      ->andIf(AccessResult::allowedIf($this->utils->canCreateIslandoraEntity('node', 'node_type'))->cachePerUser());
   }
 
 }
