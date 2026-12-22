@@ -126,8 +126,11 @@ function islandora_media_update(MediaInterface $media) {
     return;
   }
 
-  // Exit early if the source file did not change.
-  if ($media->get($source_field)->equals($media->original->get($source_field))) {
+  // Exit early if the source file did not change. Compare only the source value
+  // (the file ID for file and image media), not the whole field, which also
+  // holds properties such as alt text that do not affect derivatives.
+  $source = $media->getSource();
+  if ($source->getSourceFieldValue($media) == $source->getSourceFieldValue($media->original)) {
     return;
   }
   // If it has a parent node...
